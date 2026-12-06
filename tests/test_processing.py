@@ -296,3 +296,22 @@ def test_optional_server_auth_limits_and_idempotency(tmp_path):
         assert created.json()["id"] == duplicate.json()["id"]
         conflict = client.post("/v1/jobs", headers=headers, json={"kind": "embeddings", "input": ["Hello"]})
         assert conflict.status_code == 409
+
+
+def test_openai_detected_language_is_json_serializable(tmp_path):
+    from openai import OpenAI
+    from openai.types.audio.transcription_language import TranscriptionLanguage
+
+    def respond(_):
+        return httpx.Response(200, json={"text": "Bonjour.", "languages": [{"code": "fr"}]})
+
+    endpoint = OpenAI(base_url="https://api.openai.com/v1", api_key="test",
+                      http_client=httpx.Client(transport=httpx.MockTransport(respond)), max_retries=0)
+    audio = tmp_path / "synthetic.wav"
+    audio.write_bytes(b"fixture")
+    try:
+        output = OpenAIProvider(client=endpoint).transcribe(audio, "gpt-transcribe")
+    finally:
+        endpoint.close()
+    assert output["language"] == TranscriptionLanguage(code="fr").code
+    assert json.loads(json.dumps(output)) == {"language": "fr", "text": "Bonjour."}

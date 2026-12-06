@@ -620,7 +620,7 @@ def _notes(ctx: JobContext, payload: dict) -> dict:
     identifier = ctx.job["id"]
     meeting_id = payload["meeting_id"]
     provider = payload.get("provider", "openai")
-    model = payload.get("model") or (ctx.preferences.analysis_model if provider == "openai" else "")
+    model = payload.get("model") or (ctx.preferences.analysis_model if provider == "openai" else ctx.settings.notes_model)
     if not model:
         raise ProviderError("Select a language model before processing.")
     revisions = ctx.library.transcripts(meeting_id)

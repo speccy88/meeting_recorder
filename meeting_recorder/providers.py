@@ -223,8 +223,10 @@ class OpenAIProvider:
         with path.open("rb") as audio:
             reply = self.client.audio.transcriptions.create(model=model, file=audio, extra_body=hints)
         languages_reply = getattr(reply, "languages", None)
-        language = languages_reply[0] if isinstance(languages_reply, list) and len(languages_reply) == 1 else None
-        return {"text": reply.text, "language": language}
+        detected = languages_reply[0] if isinstance(languages_reply, list) and len(languages_reply) == 1 else None
+        if detected is not None and not isinstance(detected, str):
+            detected = getattr(detected, "code", None)
+        return {"text": reply.text, "language": detected if isinstance(detected, str) else None}
 
     def notes(self, model: str, instructions: str, records: list[dict], effort: str) -> tuple[dict, dict]:
         reply = self.client.responses.parse(

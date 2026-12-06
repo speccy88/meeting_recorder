@@ -6,7 +6,6 @@ from pathlib import Path
 import platform
 import sys
 
-from PyInstaller.utils.hooks import collect_dynamic_libs
 from PIL import Image, ImageDraw
 
 root = Path(SPECPATH).parent
@@ -22,7 +21,14 @@ icon.save(packaging / "meeting-recorder.png")
 icon_file = packaging / ("meeting-recorder.icns" if sys.platform == "darwin" else "meeting-recorder.ico")
 icon.save(icon_file)
 
-binaries = collect_dynamic_libs("sqlite_vec") if importlib.util.find_spec("sqlite_vec") else []
+binaries = []
+vector_package = importlib.util.find_spec("sqlite_vec")
+if vector_package:
+    vector_suffix = {"darwin": ".dylib", "win32": ".dll"}.get(sys.platform, ".so")
+    extension = Path(vector_package.origin).parent / ("vec0" + vector_suffix)
+    if not extension.is_file():
+        raise SystemExit(f"Cannot package the SQLite vector extension: {extension}")
+    binaries.append((str(extension), "meeting_recorder/native"))
 if sys.platform in {"darwin", "win32"}:
     helper_name = "meeting-audio.exe" if sys.platform == "win32" else "meeting-audio"
     helper = root / "build" / "native" / helper_name

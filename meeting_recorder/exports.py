@@ -71,7 +71,7 @@ def _lines(result: dict | str) -> list[tuple[str, str]]:
         heading = section.get("heading") or section.get("title")
         if heading:
             lines.append(("heading", str(heading)))
-        body = section.get("body") or section.get("text") or section.get("content")
+        body = section.get("markdown") or section.get("body") or section.get("text") or section.get("content")
         if body:
             lines.append(("body", str(body)))
         sources = [timecode(source["start_ms"]) for source in section.get("sources", []) if "start_ms" in source]

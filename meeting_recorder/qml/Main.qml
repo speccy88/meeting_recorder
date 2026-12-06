@@ -656,7 +656,7 @@ ApplicationWindow {
                         const prompt = chosenPrompt.currentValue
                         const text = window.detail === "ask" ? question.text : ""
                         authorize(provider, function(ok) {
-                            recorderApp.analyze(provider, provider === "openai" ? s.preferences.analysis_model : "", prompt, text, ok)
+                            recorderApp.analyze(provider, provider === "openai" ? s.preferences.analysis_model : s.processing.notes_model, prompt, text, ok)
                         })
                     }
                 }
@@ -1041,6 +1041,7 @@ ApplicationWindow {
                                 {key: "diarization_python", label: t("Diarization Python", "Python de diarisation")},
                                 {key: "diarization_model", label: t("Diarization snapshot", "Modèle de diarisation")},
                                 {key: "llama_notes_url", label: t("Local notes URL", "URL locale des notes")},
+                                {key: "notes_model", label: t("Local/remote notes model", "Modèle de notes local ou distant")},
                                 {key: "llama_embedding_url", label: t("Local embeddings URL", "URL locale des vecteurs")},
                                 {key: "llama_rerank_url", label: t("Local reranking URL", "URL locale du reclassement")},
                                 {key: "embedding_model", label: t("Embedding model ID", "Identifiant du modèle vectoriel")},

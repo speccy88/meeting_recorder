@@ -24,7 +24,7 @@ Architecture: $deb_arch
 Maintainer: Meeting Recorder contributors
 Section: sound
 Priority: optional
-Depends: ffmpeg, pulseaudio-utils | pipewire-bin, libxcb-cursor0, libegl1, libxkbcommon-x11-0
+Depends: ffmpeg, pulseaudio-utils | pipewire-bin, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libegl1, libxkbcommon-x11-0, libspeechd2
 Description: Local-first desktop meeting recording and transcription
 CONTROL
 dpkg-deb --root-owner-group --build "$deb_root" "dist/${prefix}_${deb_arch}.deb"
