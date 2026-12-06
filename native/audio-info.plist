@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>app.meetingrecorder.audio</string>
+  <key>CFBundleName</key>
+  <string>Meeting Recorder Audio</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Meeting Recorder records system audio for meetings you choose to record.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Meeting Recorder saves a separate microphone track for meetings you choose to record.</string>
+</dict>
+</plist>
