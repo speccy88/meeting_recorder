@@ -7,6 +7,7 @@ import base64
 import binascii
 import json
 import re
+import ssl
 from collections.abc import AsyncIterable, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -206,11 +207,16 @@ async def translate_pcm(
         raise TranslationError("The audio limit must permit at least one PCM sample.")
 
     async def run(sdk):
+        import certifi
+
+        trust = ssl.create_default_context()
+        trust.load_verify_locations(certifi.where())
         connect = sdk.realtime.translations.connect(
             model=MODEL,
             max_retries=0,
             websocket_connection_options={
                 "open_timeout": _TIMEOUT, "close_timeout": 3, "max_size": 1_048_576, "max_queue": 16,
+                "ssl": trust, "proxy": None,
             },
         )
         async with connect as connection:

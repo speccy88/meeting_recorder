@@ -38,6 +38,10 @@ ApplicationWindow {
     property string pendingProvider: ""
     property var authorizedAction: null
     property string integrationKind: "notion"
+    property bool microphoneEnabled: true
+    property bool systemEnabled: true
+    property string microphoneDevice: "default"
+    property string systemSource: "all"
 
     color: canvas
     palette.window: canvas
@@ -49,6 +53,16 @@ ApplicationWindow {
     palette.highlight: accent
 
     function t(en, french) { return fr ? french : en }
+    function sourceChoices(devices, defaultId, defaultLabel, selectedId) {
+        const choices = [{id: defaultId, name: defaultLabel, available: true}]
+        for (const device of devices || []) {
+            if (device.id && device.id !== defaultId && device.id !== "default")
+                choices.push({id: device.id, name: device.name, available: true})
+        }
+        if (!choices.some(function(device) { return device.id === selectedId }))
+            choices.push({id: selectedId, name: t("Previously selected source unavailable", "Source sélectionnée indisponible"), available: false})
+        return choices
+    }
     function clock(ms) {
         const seconds = Math.floor((ms || 0) / 1000)
         const minutes = Math.floor(seconds / 60)
@@ -726,18 +740,22 @@ ApplicationWindow {
                                 id: includeMic
                                 Layout.preferredWidth: 150
                                 text: t("Microphone", "Microphone")
-                                checked: true
+                                checked: window.microphoneEnabled
                                 enabled: !window.active
+                                onToggled: window.microphoneEnabled = checked
                             }
                             ComboBox {
                                 id: micPicker
+                                objectName: "microphoneSource"
                                 Layout.fillWidth: true
                                 textRole: "name"
                                 valueRole: "id"
                                 enabled: !window.active && includeMic.checked
                                 Accessible.name: t("Microphone device", "Périphérique microphone")
-                                model: [{id: "default", name: t("Default input device", "Périphérique d’entrée par défaut")}]
-                                    .concat((s.devices.microphones || []).filter(function(device) { return device.id && device.id !== "default" }))
+                                model: sourceChoices(s.devices.microphones, "default",
+                                    t("Default input device", "Périphérique d’entrée par défaut"), window.microphoneDevice)
+                                currentIndex: model.findIndex(function(device) { return device.id === window.microphoneDevice })
+                                onActivated: window.microphoneDevice = currentValue
                             }
                         }
                         RowLayout {
@@ -745,23 +763,28 @@ ApplicationWindow {
                                 id: includeSystem
                                 Layout.preferredWidth: 150
                                 text: t("System audio", "Audio système")
-                                checked: true
+                                checked: window.systemEnabled
                                 enabled: !window.active
+                                onToggled: window.systemEnabled = checked
                             }
                             ComboBox {
                                 id: systemPicker
+                                objectName: "systemSource"
                                 Layout.fillWidth: true
                                 textRole: "name"
                                 valueRole: "id"
                                 enabled: !window.active && includeSystem.checked
                                 Accessible.name: t("System audio source", "Source audio système")
-                                model: [{id: "all", name: t("Default system audio", "Audio système par défaut")}]
-                                    .concat((s.devices.system || []).filter(function(source) { return source.id && source.id !== "all" && source.id !== "default" }))
+                                model: sourceChoices(s.devices.system, "all",
+                                    t("Default system audio", "Audio système par défaut"), window.systemSource)
+                                currentIndex: model.findIndex(function(device) { return device.id === window.systemSource })
+                                onActivated: window.systemSource = currentValue
                             }
                         }
                         Copy { Layout.fillWidth: true; visible: !!s.devices.error; text: s.devices.error || "" }
                         CheckBox {
                             id: permission
+                            objectName: "recordingConsent"
                             enabled: !window.active
                             text: t("I have permission to record this meeting.", "J’ai l’autorisation d’enregistrer cette réunion.")
                         }
@@ -777,14 +800,17 @@ ApplicationWindow {
                             }
                             Item { Layout.fillWidth: true }
                             ActionButton {
+                                objectName: "beginRecording"
                                 visible: !window.active
                                 highlighted: true
-                                enabled: permission.checked && (includeMic.checked || includeSystem.checked)
+                                enabled: permission.checked && (includeMic.checked || includeSystem.checked) &&
+                                    (!includeMic.checked || (micPicker.model[micPicker.currentIndex] || {}).available) &&
+                                    (!includeSystem.checked || (systemPicker.model[systemPicker.currentIndex] || {}).available)
                                 text: t("Start recording", "Démarrer")
                                 onClicked: recorderApp.start_recording(
                                     meetingTitle.text,
-                                    includeMic.checked ? micPicker.currentValue : "off",
-                                    includeSystem.checked ? systemPicker.currentValue : "off",
+                                    includeMic.checked ? window.microphoneDevice : "off",
+                                    includeSystem.checked ? window.systemSource : "off",
                                     permission.checked
                                 )
                             }

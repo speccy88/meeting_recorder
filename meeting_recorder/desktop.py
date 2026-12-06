@@ -924,6 +924,17 @@ def run_desktop(root: Path, *, smoke_test: bool = False) -> int:
         update_tray()
         tray.show()
     if smoke_test:
+        import apsw
+
+        from .search import _load_vec
+
+        memory = apsw.Connection(":memory:")
+        try:
+            _load_vec(memory)
+            version = memory.execute("SELECT vec_version()").get
+            print(f"SQLite vector extension {version} loaded.")
+        finally:
+            memory.close()
         QTimer.singleShot(700, app.quit)
     exit_code = app.exec()
     if tray is not None:

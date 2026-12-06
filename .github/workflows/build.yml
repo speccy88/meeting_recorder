@@ -63,12 +63,14 @@ jobs:
         run: |
           $arch = if ('${{ matrix.target }}' -eq 'windows-arm64') { 'ARM64' } else { 'x64' }
           cmake -S native -B build/native -A $arch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build/native --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($arch -eq 'ARM64') { uv run --no-sync python scripts/build_sqlite_vec.py }
-      - name: Source tests and QML startup
-        run: |
-          uv run --no-sync pytest
-          uv run --no-sync meeting-recorder --data-dir build/ci-source-library gui --smoke-test
+      - name: Source tests
+        run: uv run --no-sync pytest
+      - name: Source QML startup
+        run: uv run --no-sync meeting-recorder --data-dir build/ci-source-library gui --smoke-test
       - name: Desktop bundle
         run: uv run --no-sync pyinstaller --noconfirm --distpath dist --workpath build/packaging/pyinstaller packaging/desktop.spec
       - name: macOS package

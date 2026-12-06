@@ -162,7 +162,7 @@ def export_library(library: Library, path: str | Path, password: str | None = No
             if len(encoded := dumps(manifest).encode("utf-8")) > MANIFEST_LIMIT:
                 raise ValueError("The archive manifest is too large")
             archive.writestr("manifest.json", encoded)
-        with pending.open("rb") as stream:
+        with pending.open("r+b") as stream:
             os.fsync(stream.fileno())
         os.replace(pending, output)
     return {"path": str(output), "media": len(manifest["media"])}
