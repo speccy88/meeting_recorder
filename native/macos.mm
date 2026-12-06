@@ -103,6 +103,60 @@ int list_sources() {
 
 constexpr size_t QueueSize = 48;
 constexpr size_t MaxFrames = 8192;
+
+struct Pcm {
+    UInt32 bytes = 0;
+    UInt32 bits = 0;
+    UInt32 flags = 0;
+
+    explicit Pcm(const AudioStreamBasicDescription& format) {
+        if (format.mFormatID != kAudioFormatLinearPCM || !format.mChannelsPerFrame) return;
+        const bool planar = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved;
+        const UInt32 channels = planar ? 1 : format.mChannelsPerFrame;
+        if (format.mBytesPerFrame % channels) return;
+        bytes = format.mBytesPerFrame / channels;
+        bits = format.mBitsPerChannel;
+        flags = format.mFormatFlags;
+        if (flags & kAudioFormatFlagIsFloat) {
+            if ((bytes != 4 && bytes != 8) || bits != bytes * 8) bytes = 0;
+        } else if (bytes > 4 || !bits || bits > bytes * 8) {
+            bytes = 0;
+        }
+    }
+
+    float sample(const AudioBuffer& buffer, size_t frame, size_t channel) const {
+        const auto* input = static_cast<const std::uint8_t*>(buffer.mData)
+            + (frame * buffer.mNumberChannels + channel) * bytes;
+        if ((flags & kAudioFormatFlagIsFloat) && !(flags & kAudioFormatFlagIsBigEndian) && bytes == 4) {
+            float value = 0;
+            std::memcpy(&value, input, sizeof(value));
+            return value;
+        }
+        std::uint64_t raw = 0;
+        for (UInt32 index = 0; index < bytes; ++index) {
+            const UInt32 shift = (flags & kAudioFormatFlagIsBigEndian) ? bytes - index - 1 : index;
+            raw |= static_cast<std::uint64_t>(input[index]) << (shift * 8);
+        }
+        if (flags & kAudioFormatFlagIsFloat) {
+            if (bytes == 4) {
+                float value = 0;
+                const auto packed = static_cast<std::uint32_t>(raw);
+                std::memcpy(&value, &packed, sizeof(value));
+                return value;
+            }
+            double value = 0;
+            std::memcpy(&value, &raw, sizeof(value));
+            return static_cast<float>(value);
+        }
+        if (flags & kAudioFormatFlagIsAlignedHigh) raw >>= bytes * 8 - bits;
+        const auto midpoint = std::uint64_t{1} << (bits - 1);
+        raw &= (midpoint << 1) - 1;
+        if (flags & kAudioFormatFlagIsSignedInteger) raw ^= midpoint;
+        return static_cast<float>(static_cast<std::int64_t>(raw) - static_cast<std::int64_t>(midpoint))
+            / static_cast<float>(midpoint);
+    }
+};
+
 struct Slot {
     AudioPacket packet{};
     std::array<float, MaxFrames * 2> samples{};
@@ -123,6 +177,7 @@ struct Capture {
     std::atomic<bool> dropped{false};
     std::atomic<std::uint64_t> callbacks{0}, empty_callbacks{0};
     std::uint64_t cumulative_frames = 0;
+    std::vector<Pcm> mic_buffers;
 
     ~Capture() {
         if (started) AudioDeviceStop(device, callback_id);
@@ -142,7 +197,15 @@ struct Capture {
         }
         if (!device) return false;
         const auto streams = object_list(device, address(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput));
-        return !streams.empty() && read(streams.front(), address(kAudioStreamPropertyVirtualFormat), format);
+        if (streams.empty() || !read(streams.front(), address(kAudioStreamPropertyVirtualFormat), format)) return false;
+        for (const auto stream : streams) {
+            AudioStreamBasicDescription stream_format{};
+            read(stream, address(kAudioStreamPropertyVirtualFormat), stream_format);
+            const auto count = stream_format.mFormatFlags & kAudioFormatFlagIsNonInterleaved
+                ? stream_format.mChannelsPerFrame : 1;
+            mic_buffers.insert(mic_buffers.end(), count, Pcm(stream_format));
+        }
+        return true;
     }
 
     bool open_tap(const char* source) {
@@ -206,6 +269,8 @@ struct Capture {
         }
         return current.mSampleRate == format.mSampleRate
             && current.mChannelsPerFrame == format.mChannelsPerFrame
+            && current.mBytesPerFrame == format.mBytesPerFrame
+            && current.mBitsPerChannel == format.mBitsPerChannel
             && current.mFormatFlags == format.mFormatFlags;
     }
 
@@ -223,7 +288,7 @@ struct Capture {
             auto& buffer = output->mBuffers[channel];
             if (buffer.mData) std::memset(buffer.mData, 0, buffer.mDataByteSize);
         }
-        if (!input || input->mNumberBuffers == 0 || !input->mBuffers[0].mData) {
+        if (!input || input->mNumberBuffers == 0 || (capture->tap && !input->mBuffers[0].mData)) {
             if (capture->diagnostics) capture->empty_callbacks.fetch_add(1, std::memory_order_relaxed);
             return noErr;
         }
@@ -233,8 +298,20 @@ struct Capture {
 
     void enqueue(const AudioBufferList& buffers, const AudioTimeStamp* now, const AudioTimeStamp* time) {
         const auto& first = buffers.mBuffers[0];
-        if (!first.mNumberChannels) return;
-        const size_t frames = first.mDataByteSize / sizeof(float) / first.mNumberChannels;
+        const Pcm pcm(format);
+        if (!pcm.bytes) return;
+        size_t frames = 0;
+        if (tap) {
+            if (first.mNumberChannels) frames = first.mDataByteSize / pcm.bytes / first.mNumberChannels;
+        } else {
+            for (UInt32 index = 0; index < buffers.mNumberBuffers && index < mic_buffers.size(); ++index) {
+                const auto& candidate = buffers.mBuffers[index];
+                const auto bytes = mic_buffers[index].bytes;
+                if (!bytes || !candidate.mData || !candidate.mNumberChannels) continue;
+                const size_t available = candidate.mDataByteSize / bytes / candidate.mNumberChannels;
+                if (available) frames = frames ? std::min(frames, available) : available;
+            }
+        }
         if (frames == 0) return;
         const std::uint64_t position = time && (time->mFlags & kAudioTimeStampSampleTimeValid)
             && time->mSampleTime >= 0 ? static_cast<uint64_t>(time->mSampleTime) : cumulative_frames;
@@ -245,11 +322,12 @@ struct Capture {
             return;
         }
         const AudioBuffer* second = nullptr;
-        if (first.mNumberChannels == 1 && buffers.mNumberBuffers > 1) {
+        if (tap && first.mNumberChannels == 1 && buffers.mNumberBuffers > 1) {
             const auto& candidate = buffers.mBuffers[1];
-            if (candidate.mData && candidate.mDataByteSize >= frames * sizeof(float)) second = &candidate;
+            if (candidate.mData && candidate.mNumberChannels
+                && candidate.mDataByteSize / pcm.bytes / candidate.mNumberChannels >= frames) second = &candidate;
         }
-        const std::uint32_t channels = first.mNumberChannels > 1 || second ? 2 : 1;
+        const std::uint32_t channels = tap && (first.mNumberChannels > 1 || second) ? 2 : 1;
         const uint64_t host = time && (time->mFlags & kAudioTimeStampHostTimeValid) ? time->mHostTime
             : now && (now->mFlags & kAudioTimeStampHostTimeValid) ? now->mHostTime : AudioGetCurrentHostTime();
         auto& slot = queue[next];
@@ -258,18 +336,37 @@ struct Capture {
             channels, dropped.exchange(false, std::memory_order_relaxed) ? Discontinuity : 0,
             AudioConvertHostTimeToNanos(host), position
         };
-        const float* src = static_cast<const float*>(first.mData);
-        const float* other = second ? static_cast<const float*>(second->mData) : nullptr;
-        for (size_t index = 0; index < frames; ++index) {
-            slot.samples[index * channels] = src[index * first.mNumberChannels];
-            if (channels == 2) slot.samples[index * 2 + 1] = other ? other[index] : src[index * first.mNumberChannels + 1];
+        if (tap) {
+            for (size_t index = 0; index < frames; ++index) {
+                slot.samples[index * channels] = pcm.sample(first, index, 0);
+                if (channels == 2) {
+                    slot.samples[index * 2 + 1] = second ? pcm.sample(*second, index, 0) : pcm.sample(first, index, 1);
+                }
+            }
+        } else {
+            // Some USB interfaces expose mono ports as separate buffers and some expose one interleaved stream.
+            std::fill_n(slot.samples.begin(), frames, 0.0f);
+            UInt32 mixed_channels = 0;
+            for (UInt32 index = 0; index < buffers.mNumberBuffers && index < mic_buffers.size(); ++index) {
+                const auto& buffer = buffers.mBuffers[index];
+                const auto& layout = mic_buffers[index];
+                if (!layout.bytes || !buffer.mData || !buffer.mNumberChannels
+                    || buffer.mDataByteSize / layout.bytes / buffer.mNumberChannels < frames) continue;
+                for (size_t frame = 0; frame < frames; ++frame) {
+                    for (UInt32 channel = 0; channel < buffer.mNumberChannels; ++channel) {
+                        slot.samples[frame] += layout.sample(buffer, frame, channel);
+                    }
+                }
+                mixed_channels += buffer.mNumberChannels;
+            }
+            if (!mixed_channels) return;
+            for (size_t index = 0; index < frames; ++index) slot.samples[index] /= mixed_channels;
         }
         write_index.store((next + 1) % QueueSize, std::memory_order_release);
     }
 
     int run() {
-        if (format.mFormatID != kAudioFormatLinearPCM || !(format.mFormatFlags & kAudioFormatFlagIsFloat)
-            || format.mBitsPerChannel != 32 || format.mSampleRate <= 0) {
+        if (!Pcm(format).bytes || format.mSampleRate <= 0) {
             std::fputs("Unsupported Core Audio PCM stream format.\n", stderr);
             return 1;
         }

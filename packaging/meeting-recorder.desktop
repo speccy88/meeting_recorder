@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Meeting Recorder
+Comment=Record and review meetings
+Exec=meeting-recorder
+Icon=meeting-recorder
+Terminal=false
+Categories=AudioVideo;Utility;

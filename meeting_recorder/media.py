@@ -43,6 +43,11 @@ def _binary(name: str) -> str:
     installed = shutil.which(name)
     if installed:
         return installed
+    if sys.platform == "darwin":
+        for prefix in ("/opt/homebrew/bin", "/usr/local/bin"):
+            candidate = Path(prefix) / binary_name
+            if candidate.is_file():
+                return str(candidate)
     raise RuntimeError(f"{name} is required for this operation. Install FFmpeg or use a package that includes it.")
 
 

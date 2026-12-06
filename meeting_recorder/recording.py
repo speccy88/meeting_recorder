@@ -151,6 +151,14 @@ def _stream_identity(stream: dict) -> str:
     return str(stream.get("properties", {}).get("application.process.id") or "")
 
 
+def _pipewire_category(node: dict) -> str:
+    kind = node.get("media.class", "")
+    for category in ("Audio/Source", "Audio/Sink", "Stream/Output/Audio"):
+        if kind == category or kind.startswith(category + "/"):
+            return category
+    return ""
+
+
 def _linux_devices() -> dict:
     if shutil.which("pw-dump") and shutil.which("pw-record"):
         try:
@@ -161,7 +169,7 @@ def _linux_devices() -> dict:
             microphones = [{"id": "default", "name": "Default microphone"}]
             system = [{"id": "all", "name": "Default output monitor"}]
             for node in nodes:
-                kind = node.get("media.class")
+                kind = _pipewire_category(node)
                 name = node.get("node.name")
                 label = node.get("node.description") or node.get("application.name") or name
                 if kind == "Audio/Source" and name:
@@ -234,13 +242,15 @@ def _pipewire_target(track: str, selection: str) -> tuple[str, bool] | None:
     }.get(kind)
     if expected is None:
         return None
+    if (track == "mic") != (kind == "pw-source"):
+        raise RuntimeError("The selected audio device does not match the requested input.")
     if not target:
-        candidates = [node for node in nodes if node.get("media.class") == expected]
+        candidates = [node for node in nodes if _pipewire_category(node) == expected]
         if candidates:
             preferred = max(candidates, key=lambda node: int(node.get("priority.session", 0)))
             target = str(preferred.get("node.name", ""))
     identity = "object.serial" if kind == "pw-stream" else "node.name"
-    if target and any(node.get("media.class") == expected and str(node.get(identity)) == target for node in nodes):
+    if target and any(_pipewire_category(node) == expected and str(node.get(identity)) == target for node in nodes):
         return target, kind == "pw-sink"
     raise RuntimeError("The selected PipeWire audio source disappeared.")
 
@@ -751,7 +761,7 @@ class Recorder:
         if microphone != "off":
             self.selections["mic"] = microphone or "default"
         if system != "off":
-            self.selections["system"] = system or "all"
+            self.selections["system"] = "all" if not system or system == "default" else system
         self._process = None
         self._status = None
         self._control = None

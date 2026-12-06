@@ -93,6 +93,10 @@ if sys.argv[1] == '--list':
     print(json.dumps({'microphones':[{'id':'default','name':'Synthetic mic'}],
                       'system':[{'id':'all','name':'Synthetic system'}], 'active_apps':[]}))
     sys.exit()
+import os
+if trace := os.environ.get("MEETING_RECORDER_TEST_AUDIO_TRACE"):
+    with open(trace, "a", encoding="utf-8") as log:
+        print(json.dumps(sys.argv[1:]), file=log)
 channels = 1 if sys.argv[1] == '--microphone' else 2
 payload = struct.pack('<f', 0.375) * 480 * channels
 position = 0
@@ -119,6 +123,53 @@ def _wait_for(recorder, check):
             return latest
         time.sleep(0.025)
     pytest.fail(f"Recording status did not arrive: {latest}")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="The synthetic capture executable uses a POSIX shebang.")
+@pytest.mark.parametrize(("microphone", "system", "track", "arguments"), [
+    ("usb:fixture serial 1", "off", "mic", ["--microphone", "usb:fixture serial 1"]),
+    ("off", "process:42:1234", "system", ["--system", "process:42:1234"]),
+])
+def test_single_source_opens_only_the_selected_lane(tmp_path, monkeypatch, microphone, system, track, arguments):
+    helper = tmp_path / "audio-helper"
+    trace = tmp_path / "capture-arguments.jsonl"
+    _recording_session(helper)
+    monkeypatch.setenv("MEETING_RECORDER_AUDIO_HELPER", str(helper))
+    monkeypatch.setenv("MEETING_RECORDER_TEST_AUDIO_TRACE", str(trace))
+    directory = tmp_path / "recordings" / "meeting"
+    capture = recording.Recorder(directory, microphone=microphone, system=system)
+    try:
+        capture.start()
+        opened = _wait_for(capture, lambda value: value["levels"].get(track, {}).get("present"))
+        disabled = "system" if track == "mic" else "mic"
+        assert not opened["levels"][disabled]["present"]
+        assert capture.stop()["state"] == "stopped"
+    finally:
+        capture.close()
+    assert [json.loads(line) for line in trace.read_text().splitlines()] == [arguments]
+    assert not (directory / disabled).exists()
+    assert [path.stem for path in media.audio_inputs(directory)] == [track]
+
+
+def test_pipewire_lists_available_input_types_and_preserves_device_scope(monkeypatch):
+    physical = {"media.class": "Audio/Source", "node.name": "usb-mic", "node.description": "USB microphone"}
+    virtual = {"media.class": "Audio/Source/Virtual", "node.name": "virtual-mic", "node.description": "Virtual"}
+    sink = {"media.class": "Audio/Sink", "node.name": "speaker"}
+    stream = {"media.class": "Stream/Output/Audio", "object.serial": 42, "node.name": "application"}
+    defaults = {"default.audio.source": "usb-mic", "default.audio.sink": "speaker"}
+    monkeypatch.setattr(recording.shutil, "which", lambda name: name)
+    monkeypatch.setattr(recording, "_pipewire_graph", lambda: ([physical, virtual, sink, stream], defaults))
+    assert [row["id"] for row in recording._linux_devices()["microphones"]] == [
+        "default", "pw-source:usb-mic", "pw-source:virtual-mic",
+    ]
+    assert recording._pipewire_target("mic", "default") == ("usb-mic", False)
+    assert recording._pipewire_target("mic", "pw-source:virtual-mic") == ("virtual-mic", False)
+    assert recording._pipewire_target("system", "all") == ("speaker", True)
+    assert recording._pipewire_target("system", "pw-stream:42") == ("42", False)
+    with pytest.raises(RuntimeError, match="does not match"):
+        recording._pipewire_target("mic", "pw-sink:speaker")
+    with pytest.raises(RuntimeError, match="disappeared"):
+        recording._pipewire_target("mic", "pw-source:disconnected")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="The synthetic capture executable uses a POSIX shebang.")

@@ -1,0 +1,111 @@
+name: Test and package
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: macos-arm64
+          - runner: macos-15-intel
+            target: macos-x64
+          - runner: windows-2025
+            target: windows-x64
+          - runner: windows-11-arm
+            target: windows-arm64
+          - runner: ubuntu-24.04
+            target: linux-x64
+          - runner: ubuntu-24.04-arm
+            target: linux-arm64
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.6"
+          enable-cache: true
+      - name: System dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg pulseaudio-utils pipewire-bin libxcb-cursor0 libegl1 libxkbcommon-x11-0
+      - name: System dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew list ffmpeg || brew install ffmpeg
+      - name: System dependencies (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y --no-progress }
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+          if (Test-Path 'C:\ProgramData\chocolatey\bin') {
+            'C:\ProgramData\chocolatey\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+      - name: Project environment
+        run: uv sync --locked --extra test --extra export --extra server --extra package
+      - name: Native helper (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+          cmake --build build/native --config Release
+      - name: Native helper (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $arch = if ('${{ matrix.target }}' -eq 'windows-arm64') { 'ARM64' } else { 'x64' }
+          cmake -S native -B build/native -A $arch
+          cmake --build build/native --config Release
+          if ($arch -eq 'ARM64') { uv run --no-sync python scripts/build_sqlite_vec.py }
+      - name: Source tests and QML startup
+        run: |
+          uv run --no-sync pytest
+          uv run --no-sync meeting-recorder --data-dir build/ci-source-library gui --smoke-test
+      - name: Desktop bundle
+        run: uv run --no-sync pyinstaller --noconfirm --distpath dist --workpath build/packaging/pyinstaller packaging/desktop.spec
+      - name: macOS package
+        if: runner.os == 'macOS'
+        run: |
+          "dist/Meeting Recorder.app/Contents/MacOS/meeting-recorder" --data-dir build/ci-frozen-library gui --smoke-test
+          codesign --verify --deep --strict "dist/Meeting Recorder.app"
+          hdiutil create -volname "Meeting Recorder" -srcfolder "dist/Meeting Recorder.app" -format UDZO "dist/Meeting-Recorder-0.1.0-${{ matrix.target }}.dmg"
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath dist/meeting-recorder/meeting-recorder.exe -ArgumentList '--data-dir build/ci-frozen-library gui --smoke-test' -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw 'Packaged app failed to launch.' }
+          $arch = if ('${{ matrix.target }}' -eq 'windows-arm64') { 'arm64' } else { 'x64' }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DHostArch=$arch" packaging/windows.iss
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          dist/meeting-recorder/meeting-recorder --data-dir build/ci-frozen-library gui --smoke-test
+          arch="$(uname -m)"
+          if [ "$arch" = aarch64 ]; then
+            digest=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
+          else
+            digest=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+          fi
+          mkdir -p build/tools
+          curl -fsSLo build/tools/appimagetool "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$arch.AppImage"
+          printf '%s  %s\n' "$digest" build/tools/appimagetool | sha256sum --check
+          chmod +x build/tools/appimagetool
+          PATH="$PWD/build/tools:$PATH" scripts/package_linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meeting-recorder-${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.deb
+            dist/*.AppImage

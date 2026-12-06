@@ -1,0 +1,8 @@
+**
+!pyproject.toml
+!uv.lock
+!meeting_recorder/
+!meeting_recorder/__init__.py
+!meeting_recorder/providers.py
+!meeting_recorder/server.py
+!Dockerfile
