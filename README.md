@@ -29,7 +29,7 @@ cmake --build build/native --config Release
 4. Search with BM25, vector, hybrid, or reranked retrieval. Configure a local embedding endpoint or authorize a remote provider in **Settings**. Local indexing runs in the background once the embedding provider is configured. Keyword search is available immediately.
 5. In **Settings**, use **Export library** for a complete archive and optional password. Use **Restore library** on a new workstation with an empty library or **Merge library** to consolidate archives on the master workstation. Review the preview before applying changes. Older archives cannot revive deleted audio. Independently saved archive copies remain in the locations you chose for them.
 
-For cloud processing, enter a key in **Settings → AI and search** (or run `meeting-recorder credential openai`), turn off Offline mode, and authorize the specific request. The app starts in offline mode. The **Processing queue** shows job errors and retry options. See [inference setup](docs/inference.md) for Whisper, llama.cpp, Parakeet, diarization, and the optional authenticated FastAPI server.
+For cloud processing, copy your key, then choose **Paste** and **Save key** under **Settings → AI and search**. The app masks the key and clears the field after the system credential store saves it. You can also run `meeting-recorder credential openai`. Turn off Offline mode when you're ready to authorize a specific request. The **Processing queue** shows job errors and retry options. See [inference setup](docs/inference.md) for Whisper, llama.cpp, Parakeet, diarization, and the optional authenticated FastAPI server.
 
 ## CLI and diagnostics
 

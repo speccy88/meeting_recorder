@@ -709,14 +709,19 @@ class Desktop(QObject):
 
         self._background(fetch, loaded)
 
-    @Slot(str)
+    @Slot(str, result=bool)
     def save_openai_key(self, value):
+        value = value.strip()
+        if not value or any(character.isspace() for character in value):
+            self.fatal.emit("Paste only the OpenAI API key, without spaces or other text.")
+            return False
         try:
             save_credential(OPENAI_ACCOUNT, value)
-            self.message.emit("OpenAI credential saved to the system credential store.")
-        except Exception as error:
-            _LOG.warning("Credential store unavailable (%s)", type(error).__name__)
-            self.fatal.emit("The operating system credential store is unavailable.")
+        except ProviderError as error:
+            self._fail("Save OpenAI credential", error)
+            return False
+        self.message.emit("OpenAI key saved in the system credential store.")
+        return True
 
     @Slot(str)
     def save_remote_key(self, value):

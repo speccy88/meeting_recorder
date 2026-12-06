@@ -75,7 +75,7 @@ if sys.platform == "darwin":
         name="Meeting Recorder.app",
         icon=str(icon_file),
         bundle_identifier="com.github.speccy88.meeting-recorder",
-        version="0.1.0",
+        version="0.1.1",
         info_plist={
             "CFBundleName": "Meeting Recorder",
             "LSMinimumSystemVersion": "14.4",

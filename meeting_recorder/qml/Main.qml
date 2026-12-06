@@ -974,17 +974,38 @@ ApplicationWindow {
                 }
                 Label { font.weight: Font.DemiBold; text: t("AI and search", "IA et recherche") }
                 RowLayout {
-                    Label { text: t("OpenAI credential", "Clé OpenAI"); Layout.preferredWidth: 155 }
+                    Label { text: t("OpenAI API key", "Clé API OpenAI"); Layout.preferredWidth: 155 }
                     FormField {
                         id: secretField
+                        objectName: "openAIKeyField"
                         Layout.fillWidth: true
-                        placeholderText: t("Enter credential to save in the system store", "Enregistrer la clé dans le trousseau système")
+                        placeholderText: t("Paste or type your key", "Collez ou saisissez votre clé")
+                        Accessible.name: t("OpenAI API key", "Clé API OpenAI")
                         echoMode: TextInput.Password
+                        onAccepted: saveKey.clicked()
                     }
                     ActionButton {
-                        text: t("Save credential", "Enregistrer la clé")
-                        enabled: secretField.text.length > 0
-                        onClicked: { recorderApp.save_openai_key(secretField.text); secretField.clear() }
+                        objectName: "pasteOpenAIKey"
+                        text: t("Paste", "Coller")
+                        onClicked: {
+                            secretField.forceActiveFocus()
+                            if (secretField.canPaste) {
+                                secretField.selectAll()
+                                secretField.paste()
+                            } else {
+                                window.notify(t("Copy your API key first.", "Copiez d’abord votre clé API."), false)
+                            }
+                        }
+                    }
+                    ActionButton {
+                        id: saveKey
+                        objectName: "saveOpenAIKey"
+                        text: t("Save key", "Enregistrer la clé")
+                        enabled: secretField.length > 0
+                        onClicked: {
+                            if (enabled && recorderApp.save_openai_key(secretField.text))
+                                secretField.clear()
+                        }
                     }
                 }
                 Repeater {
