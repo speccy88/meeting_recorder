@@ -74,6 +74,36 @@ assert begin.property("enabled")
 """)
 
 
+def test_qml_types_and_saves_new_meeting_title(tmp_path):
+    _check_qml(tmp_path, """
+from unittest.mock import Mock, patch
+from PySide6.QtCore import QEvent, QMetaObject, Qt
+from PySide6.QtGui import QKeyEvent
+from meeting_recorder import desktop
+
+def type_text(text):
+    for letter in text:
+        app.sendEvent(window, QKeyEvent(
+            QEvent.Type.KeyPress, ord(letter.upper()), Qt.KeyboardModifier.NoModifier, letter,
+        ))
+
+window.setProperty("page", "recording")
+app.processEvents()
+field = window.findChild(QObject, "meetingTitle")
+assert field.property("activeFocus")
+type_text("Energy ")
+controller._set(devices={"microphones": [{"id": "test", "name": "Test mic"}], "system": []})
+app.processEvents()
+type_text("committee")
+assert field.property("text") == "Energy committee"
+
+with patch.object(desktop.recording, "Recorder", return_value=Mock()):
+    window.findChild(QObject, "recordingConsent").setProperty("checked", True)
+    assert QMetaObject.invokeMethod(window.findChild(QObject, "beginRecording"), "clicked")
+    assert controller.library.meetings()[0]["title"] == "Energy committee"
+""")
+
+
 def test_qml_pastes_masked_key_and_keeps_entry_if_keyring_save_fails(tmp_path):
     _check_qml(tmp_path, """
 from PySide6.QtCore import QMetaObject, Qt

@@ -7,7 +7,7 @@ case "$arch" in
     aarch64) deb_arch=arm64 ;;
     *) echo "Unsupported package architecture: $arch" >&2; exit 1 ;;
 esac
-version=0.1.1
+version=0.1.2
 prefix="meeting-recorder-$version"
 deb_root="build/package-linux/deb-$arch"
 app_dir="build/package-linux/MeetingRecorder-$arch.AppDir"

@@ -734,7 +734,15 @@ ApplicationWindow {
                         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
                         anchors.margins: 16
                         spacing: 10
-                        FormField { id: meetingTitle; Layout.fillWidth: true; placeholderText: t("Meeting title", "Titre de la réunion"); enabled: !window.active }
+                        FormField {
+                            id: meetingTitle
+                            objectName: "meetingTitle"
+                            Layout.fillWidth: true
+                            placeholderText: t("Meeting title", "Titre de la réunion")
+                            Accessible.name: placeholderText
+                            enabled: !window.active
+                            Component.onCompleted: if (enabled) forceActiveFocus()
+                        }
                         RowLayout {
                             CheckBox {
                                 id: includeMic

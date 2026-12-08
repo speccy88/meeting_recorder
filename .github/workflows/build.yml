@@ -76,9 +76,10 @@ jobs:
       - name: macOS package
         if: runner.os == 'macOS'
         run: |
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSBackgroundOnly' 'dist/Meeting Recorder.app/Contents/Info.plist')" = false
           "dist/Meeting Recorder.app/Contents/MacOS/meeting-recorder" --data-dir build/ci-frozen-library gui --smoke-test
           codesign --verify --deep --strict "dist/Meeting Recorder.app"
-          hdiutil create -volname "Meeting Recorder" -srcfolder "dist/Meeting Recorder.app" -format UDZO "dist/Meeting-Recorder-0.1.1-${{ matrix.target }}.dmg"
+          hdiutil create -volname "Meeting Recorder" -srcfolder "dist/Meeting Recorder.app" -format UDZO "dist/Meeting-Recorder-0.1.2-${{ matrix.target }}.dmg"
       - name: Windows installer
         if: runner.os == 'Windows'
         shell: pwsh

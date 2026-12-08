@@ -75,9 +75,11 @@ if sys.platform == "darwin":
         name="Meeting Recorder.app",
         icon=str(icon_file),
         bundle_identifier="com.github.speccy88.meeting-recorder",
-        version="0.1.1",
+        version="0.1.2",
         info_plist={
             "CFBundleName": "Meeting Recorder",
+            # PyInstaller marks console-enabled bundles background-only by default.
+            "LSBackgroundOnly": False,
             "LSMinimumSystemVersion": "14.4",
             "NSAudioCaptureUsageDescription": "Record audio from the explicitly selected meeting source.",
             "NSMicrophoneUsageDescription": "Record your microphone on a separate audio track.",
